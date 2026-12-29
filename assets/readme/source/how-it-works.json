@@ -1,0 +1,165 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How learn-with-interview works",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "how-it-works.html",
+    "repository": {
+      "url": "https://github.com/vimkim/learn-with-interview.git",
+      "provider": "github",
+      "revision": "da7d4061277153bec88e680fec38d9e2da8c1079"
+    },
+    "legend": {
+      "entries": {
+        "external": { "label": "Input source" },
+        "frontend": { "label": "Claude (LLM)" },
+        "backend": { "label": "lwi CLI" },
+        "database": { "label": "SQLite / file" },
+        "security": { "label": "Stop / cap" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "skill", "label": "Claude Code (skills/start/SKILL.md)" },
+    { "id": "cli", "label": "State & Scoring CLI (bin/lwi)" },
+    { "id": "finish", "label": "Termination & Report", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "ingest", "label": "1. Ingest & Resume", "fromCol": 0, "toCol": 1 },
+    { "id": "loop", "label": "2. Socratic Drill Loop", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "output", "label": "3. Report", "fromCol": 4, "toCol": 4, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "reading_source",
+    "lwi_init",
+    "lwi_target",
+    "ask_critique",
+    "lwi_score",
+    "lwi_report"
+  ],
+  "nodes": [
+    {
+      "id": "reading_source",
+      "lane": "skill",
+      "col": 0,
+      "type": "external",
+      "label": "Reading Material",
+      "sublabel": "Read file/PDF or WebFetch URL",
+      "sources": [
+        { "path": "skills/start/SKILL.md", "line": 15, "end_line": 20 }
+      ]
+    },
+    {
+      "id": "extract_concepts",
+      "lane": "skill",
+      "col": 1,
+      "type": "frontend",
+      "label": "Extract Concepts",
+      "sublabel": "5-12 items -> set-concepts",
+      "sources": [
+        { "path": "skills/start/SKILL.md", "line": 21, "end_line": 26 },
+        { "path": "bin/lwi", "line": 163, "end_line": 181 }
+      ]
+    },
+    {
+      "id": "lwi_init",
+      "lane": "cli",
+      "col": 1,
+      "type": "database",
+      "label": "lwi init",
+      "sublabel": "SHA-256 resume check",
+      "sources": [
+        { "path": "bin/lwi", "line": 116, "end_line": 160 }
+      ]
+    },
+    {
+      "id": "lwi_target",
+      "lane": "cli",
+      "col": 2,
+      "type": "backend",
+      "label": "lwi next-target",
+      "sublabel": "lowest EMA + 3 candidates",
+      "sources": [
+        { "path": "bin/lwi", "line": 184, "end_line": 213 }
+      ]
+    },
+    {
+      "id": "ask_critique",
+      "lane": "skill",
+      "col": 2,
+      "type": "frontend",
+      "label": "Ask & Critique",
+      "sublabel": "1 MCQ + source quote",
+      "sources": [
+        { "path": "skills/start/SKILL.md", "line": 32, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "lwi_score",
+      "lane": "cli",
+      "col": 3,
+      "type": "backend",
+      "label": "lwi score",
+      "sublabel": "EMA alpha=0.4, gate >= 0.80",
+      "sources": [
+        { "path": "bin/lwi", "line": 91, "end_line": 103 },
+        { "path": "bin/lwi", "line": 216, "end_line": 306 }
+      ]
+    },
+    {
+      "id": "stop_guard",
+      "lane": "finish",
+      "col": 3,
+      "type": "security",
+      "label": "Early Stop / Cap",
+      "sublabel": "lwi stop or round 20",
+      "sources": [
+        { "path": "bin/lwi", "line": 265, "end_line": 272 },
+        { "path": "bin/lwi", "line": 309, "end_line": 317 }
+      ]
+    },
+    {
+      "id": "lwi_report",
+      "lane": "finish",
+      "col": 4,
+      "type": "database",
+      "label": "lwi report",
+      "sublabel": "mastery markdown file",
+      "sources": [
+        { "path": "bin/lwi", "line": 342, "end_line": 413 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "source-to-init", "from": "reading_source", "to": "lwi_init", "label": "source + 64KB", "variant": "emphasis" },
+    { "id": "init-to-concepts", "from": "lwi_init", "to": "extract_concepts", "label": "new session", "variant": "default" },
+    { "id": "concepts-to-target", "from": "extract_concepts", "to": "lwi_target", "label": "store concepts", "variant": "default" },
+    { "id": "init-to-target", "from": "lwi_init", "to": "lwi_target", "label": "resume / start", "variant": "emphasis" },
+    { "id": "target-to-ask", "from": "lwi_target", "to": "ask_critique", "label": "weakest dim", "variant": "default" },
+    { "id": "ask-to-score", "from": "ask_critique", "to": "lwi_score", "label": "scores JSON", "variant": "emphasis" },
+    { "id": "score-to-target", "from": "lwi_score", "to": "lwi_target", "label": "streak < 2", "variant": "dashed" },
+    { "id": "score-to-stop", "from": "lwi_score", "to": "stop_guard", "label": "stop / round 20", "variant": "security", "role": "branch" },
+    { "id": "score-to-report", "from": "lwi_score", "to": "lwi_report", "label": "streak == 2", "variant": "emphasis" },
+    { "id": "stop-to-report", "from": "stop_guard", "to": "lwi_report", "label": "USER_STOPPED / cap", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Split Responsibilities",
+      "items": [
+        "Claude handles reading, question crafting, and source-grounded scoring",
+        "bin/lwi handles SQLite state, EMA math, rubric tables, and report output"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Termination & Resume",
+      "items": [
+        "Ends on 2 consecutive rounds >= 0.80 EMA, round 20, or stop/quit/enough",
+        "Resumes active sessions by SHA-256 of source string plus first 64 KB"
+      ]
+    }
+  ]
+}

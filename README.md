@@ -1,178 +1,112 @@
-# learn-with-interview
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/hero-light.svg">
+    <img src="./assets/readme/hero-light.svg" width="100%" alt="learn-with-interview: Claude Code plugin for Socratic drills backed by SQLite EMA mastery gates">
+  </picture>
+</p>
 
-A Claude Code plugin that turns any reading material into a Socratic drill session. You hand Claude a paper, article, or doc — Claude extracts the key concepts, then interviews you one question at a time until you demonstrate deep understanding across four rubric dimensions.
+<p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
 
-Mastery is measured, not vibes-based: every answer is scored 0.0–1.0 on the probed dimensions, an exponential moving average tracks your running competence per dimension, and the loop only terminates when all four dimensions are at the gate (≥ 0.80 EMA) for two consecutive rounds — or you hit the 20-round cap, or type `stop`.
+`learn-with-interview` is a Claude Code plugin that turns any paper, article, or document into a one-question-at-a-time Socratic drill. It scores each answer across four rubric dimensions, tracks a running exponential moving average (EMA) in SQLite, and stops only after you clear the mastery gate, hit the 20-round cap, or type `stop`.
 
-## Why this exists
+## How it works
 
-"I read the paper" and "I understand the paper" are different claims. This plugin stress-tests the second one. It forces you to:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/how-it-works-light.svg">
+    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="Workflow diagram showing Claude Code SKILL.md and bin/lwi SQLite CLI splitting reading, concept extraction, targeted questioning, EMA scoring, early stop, and report generation">
+  </picture>
+</p>
 
-- **Recall** the facts the author actually stated
-- **Reason** about *why* the mechanism works, not just *that* it works
-- **Apply** the concept to a scenario the author never mentioned
-- **Synthesize** — connect it to other ideas, critique it, name its limits
+Claude reads the source (`Read` for local files and PDFs, `WebFetch` for URLs), extracts 5 to 12 concepts, and asks one multiple-choice question per round targeting whichever dimension has the lowest EMA. After you answer, Claude quotes the source in its critique and sends the probed scores to `bin/lwi`. The Python stdlib CLI owns SQLite persistence, EMA math (`alpha = 0.4`), streak counting (`>= 0.80` for 2 consecutive rounds), and final markdown report generation.
 
-If any of those four dimensions stays weak, the loop keeps targeting it.
+## Quickstart
 
-## What a session looks like
-
-```
-$ claude --plugin-dir /path/to/learn-with-interview
-> /learn-with-interview:start ./papers/raft-consensus.pdf
-
-I've read the material. Here are the 8 key concepts I'll probe you on:
-1. Leader election — ...
-2. Log replication — ...
-...
-
-Round 1 | Targeting: recall (EMA 0.00) | Concept: Leader election
-Under what condition does a Raft follower start an election?
-
-  [a] When it receives AppendEntries from a newer term
-  [b] When its election timeout elapses without hearing from the leader
-  [c] When a majority of peers become unreachable
-  [Other — type your own]
-
-> b
-
-Correct. The paper (§5.2) specifies that followers become candidates
-"if a follower receives no communication over a period of time called
-the election timeout". You nailed the trigger but didn't mention the
-term-increment step — a candidate increments currentTerm before
-requesting votes.
-
-| Dim       | This | EMA  | Gate |
-|-----------|------|------|------|
-| Recall    | 0.80 | 0.80 | ✓    |
-| Reasoning | —    | 0.00 | ✗    |
-| Applic'n  | —    | 0.00 | ✗    |
-| Synthesis | —    | 0.00 | ✗    |
-
-Gate streak: 0/2 | Next weakest: reasoning (EMA 0.00)
-```
-
-The loop keeps going, targeting whichever dimension has the lowest EMA, until you hit the gate or quit.
-
-## Install
-
-### Local development (no marketplace needed)
+Requirements: Claude Code 2.1+ and Python 3.6+ on `PATH` (stdlib only: `sqlite3`, `argparse`, `json`, `hashlib`).
 
 ```bash
+# Try it for one session without registering a marketplace
 claude --plugin-dir /path/to/learn-with-interview
+
+# Or register locally via justfile (inspect recipes with: just --choose)
+just install
 ```
 
-The `--plugin-dir` flag loads the plugin for this session only. Great for iterating.
+Then start a drill inside Claude Code:
 
-### Via a plugin marketplace
-
-Publish the plugin through a Claude Code plugin marketplace, then:
-
-```
-/plugin install learn-with-interview@<your-marketplace>
+```text
+/learn-with-interview:start ./papers/raft-consensus.pdf
 ```
 
-See [Claude Code plugins docs](https://code.claude.com/docs/en/plugins) for marketplace authoring.
+To install from a published marketplace instead, run `/plugin install learn-with-interview@<your-marketplace>`. See the [Claude Code plugins documentation](https://code.claude.com/docs/en/plugins) for marketplace setup.
 
-### Requirements
+## Usage and rubric
 
-- Claude Code **2.1+** (plugins support)
-- **Python 3.6+** in `PATH` (stdlib only — `sqlite3`, `argparse`, `json`, `hashlib`)
+Input arguments are auto-detected:
 
-No pip install, no extra binaries. The bundled `bin/lwi` script is added to your shell `PATH` automatically while the plugin is active.
-
-## Usage
-
-```
+```text
 /learn-with-interview:start ./path/to/material.md
 /learn-with-interview:start https://example.com/article
 /learn-with-interview:start ./paper.pdf
 ```
 
-Arguments are auto-detected:
-- `http://` / `https://` → fetched via `WebFetch`
-- anything else → read via `Read` (PDFs supported via the `pages` param)
-- empty → the skill asks you for a source
+- `http://` or `https://`: fetched with `WebFetch`.
+- Any other path: loaded with `Read` (PDFs use the `pages` parameter).
+- Empty argument: the skill asks once for a source.
+- Early exit: type `stop`, `quit`, or `enough` during any round to end with `USER_STOPPED` and still write the final report.
+- Resume: passing the same source matches the active session by SHA-256 of the source string plus the first 64 KB of local file content. Start clean with `lwi init --fresh "<source>"` or delete `.learn-with-interview.db`.
 
-At any point during the interview, type `stop` / `quit` / `enough` to terminate the loop early and still get a report with your current scores.
+### Rubric dimensions
 
-### Resuming
+Every round probes the dimension with the lowest current EMA and presents one question with three options plus free-text "Other":
 
-Run `/learn-with-interview:start` with the **same source** and it auto-detects the prior session (matched by SHA-256 of the source + its first 64 KB of content) and offers to resume. To force a fresh session instead, have Claude run `lwi init --fresh "<source>"` manually, or delete `.learn-with-interview.db`.
+| Dimension | What it measures |
+|---|---|
+| Recall | States facts from the material correctly |
+| Reasoning | Explains why the mechanism works instead of restating facts |
+| Application | Applies the concept to a scenario not in the material |
+| Synthesis | Connects concepts, critiques claims, or names limitations |
 
-## How it works
+Score anchors: `1.0` exact, `0.7` mostly correct with a minor gap, `0.4` partial with a major gap, `0.0` wrong or empty. Unprobed dimensions receive `-1` and keep their existing EMA.
 
-The plugin cleanly splits work between the **LLM** (irreducibly judgment-based) and a **deterministic CLI** (everything else). This keeps sessions cheap in output tokens and auditable on disk.
+### Mastery gate and termination
 
-```
-┌─────────────────────────────┐     ┌──────────────────────────────┐
-│ Claude (the LLM)            │     │ bin/lwi (Python + SQLite)    │
-├─────────────────────────────┤     ├──────────────────────────────┤
-│ • Read the source           │     │ • Session / round persistence│
-│ • Extract key concepts      │     │ • EMA math (α = 0.4)         │
-│ • Generate ONE question     │ ──► │ • Weakest-dim tracking       │
-│   per round (targets the    │     │ • Gate check + streak count  │
-│   weakest dimension)        │     │ • Final report generation    │
-│ • Critique the answer, cite │ ◄── │ • Resume matching            │
-│   the source                │     │                              │
-│ • Score each probed dim     │     │                              │
-└─────────────────────────────┘     └──────────────────────────────┘
+The first probe on a dimension seeds its EMA directly with that round's score. Later probes update it with `ALPHA = 0.4`:
+
+```text
+ema_new = (1 - alpha) * ema_prev + alpha * this_round_score
 ```
 
-### The rubric
+A session terminates as soon as one condition fires:
 
-Every question targets the dimension whose running EMA is currently lowest. Every answer is scored 0.0–1.0 on the dimensions that question actually probed.
-
-| Dimension   | What it measures                                              |
-|-------------|---------------------------------------------------------------|
-| Recall      | Did you state the facts from the material correctly?          |
-| Reasoning   | Did you explain the WHY / mechanism, not just restate?        |
-| Application | Can you apply the concept to a scenario NOT in the material?  |
-| Synthesis   | Can you connect, critique, or spot limitations?               |
-
-Score anchors: `1.0` exact, `0.7` mostly correct with a minor gap, `0.4` partially correct with a major gap, `0.0` wrong or empty. Dimensions the question did not probe are skipped (not penalized).
-
-### The mastery gate
-
-Running mastery per dimension is tracked as an **exponential moving average** with `α = 0.4`:
-
-```
-ema_new = (1 - α) * ema_prev + α * this_round_score
-```
-
-(First probe of a dimension seeds the EMA directly with the score, no averaging against a 0.)
-
-**Termination conditions** (whichever fires first):
-1. All four EMAs ≥ **0.80** for **2 consecutive rounds** → `MASTERY_GATE_MET`
-2. Round count reaches **20** → `MAX_ROUNDS`
-3. User types stop/quit/enough → `USER_STOPPED`
-
-All three produce a final markdown report.
+1. All four EMAs are `>= 0.80` for 2 consecutive rounds (`MASTERY_GATE_MET`).
+2. Round count reaches 20 (`MAX_ROUNDS`).
+3. You type `stop`, `quit`, or `enough` (`USER_STOPPED`).
 
 ### Files written in your working directory
 
-| File                                            | Owner | Purpose                             |
-|-------------------------------------------------|-------|-------------------------------------|
-| `.learn-with-interview.db`                      | `lwi` | SQLite: session + concepts + rounds |
-| `.learn-with-interview-report-<slug>.md`        | `lwi` | Final transcript + mastery report   |
+| File | Owner | Purpose |
+|---|---|---|
+| `.learn-with-interview.db` | `lwi` | SQLite database holding sessions, concepts, and rounds |
+| `.learn-with-interview-report-<slug>.md` | `lwi` | Final mastery summary and full transcript |
 
-Nothing else is touched. To reset completely, delete the `.db` file.
+### CLI reference
 
-## CLI reference
+The bundled `bin/lwi` script is added to `PATH` while the plugin is active. All commands print JSON to stdout, and mutating commands read JSON from stdin.
 
-Claude calls `lwi` on your behalf during sessions, but you can drive it manually too.
-
-```
+```text
 lwi init <source> [--fresh]            # Create or resume a session
 lwi set-concepts --session N           # Store extracted concepts (JSON on stdin)
-lwi next-target  --session N           # Get current weakest dim + candidate concepts
-lwi score        --session N           # Record one round (JSON payload on stdin)
-lwi status       --session N           # Dump current state as JSON
+lwi next-target  --session N           # Return weakest dim and up to 3 candidates
+lwi score        --session N           # Record one round (JSON on stdin)
+lwi status       --session N           # Return current session state
 lwi stop         --session N           # Mark session USER_STOPPED
-lwi report       --session N           # Write final report markdown file
+lwi report       --session N           # Write final markdown report file
 ```
 
-All commands emit JSON to stdout. Mutating commands read a JSON payload from stdin. Example:
+Example `score` call (`-1` marks unprobed dimensions):
 
 ```bash
 echo '{"concept":1,"dim":"recall","question":"What is X?","answer":"...",
@@ -180,11 +114,7 @@ echo '{"concept":1,"dim":"recall","question":"What is X?","answer":"...",
   | lwi score --session 1
 ```
 
-Scores of `-1` mean "this dimension was not probed this round" — the EMA for that dimension is preserved.
-
-### Configuration constants
-
-Edit the top of `bin/lwi` to change the gate behavior:
+Edit the constants near the top of `bin/lwi` to change gate behavior:
 
 ```python
 ALPHA = 0.4           # EMA smoothing factor
@@ -197,37 +127,42 @@ MAX_ROUNDS = 20       # Hard cap
 
 ### Why externalize state to a CLI?
 
-A naive implementation would have Claude write a growing JSON state file every round, recompute EMAs in its head, re-render rubric tables in chat, and compose a multi-kilobyte final report — all as output tokens. For a 10-round session, that's roughly **5000 output tokens** of pure bookkeeping.
+Keeping state inside LLM output forces the model to rewrite growing JSON every round, calculate EMAs in prose, redraw rubric tables, and compose long final reports. Over a 10-round session that spends roughly 5,000 output tokens on bookkeeping alone. Moving persistence, arithmetic, and formatting into `bin/lwi` cuts that to roughly 1,500 output tokens (about a 70% reduction) and shrinks `skills/start/SKILL.md` by about 45%:
 
-Delegating persistence, arithmetic, and report assembly to `bin/lwi` cuts that to about **1500 output tokens** (~70% reduction) because:
-- Claude never writes the state JSON — it sends an 8-line `score` payload and the CLI updates SQLite
-- Claude never re-renders the rubric table — the CLI emits a `display` string Claude passes through
-- Claude never composes the final report — `lwi report` scans the DB and writes the file in one pass
-- The `SKILL.md` prompt itself is ~45% smaller because the state-management protocol collapses to a handful of `lwi` subcommand calls
-
-The LLM does what only an LLM can do (semantic judgment) and the computer does what a computer should do (arithmetic and storage).
+- Claude sends an 8-line `score` payload instead of rewriting session state.
+- `bin/lwi` emits the formatted `display` table for Claude to forward verbatim.
+- `lwi report` builds the markdown transcript directly from SQLite in one pass.
 
 ### Why SQLite?
 
-- Atomic round-commits (no corruption if you Ctrl-C mid-write)
-- Cheap resume — one indexed query by source hash
-- Self-contained, no new dependencies
-- Final report generation is a single DB scan
+- Atomic round commits protect the session if interrupted mid-write.
+- Indexed lookup by `source_hash` makes resume checks fast.
+- Zero external dependencies beyond Python's standard library.
 
-## Project structure
+### Project structure
 
-```
+```text
 learn-with-interview/
 ├── .claude-plugin/
-│   └── plugin.json         # Manifest (name, version, author)
+│   ├── marketplace.json    # Local marketplace manifest
+│   └── plugin.json         # Plugin metadata (name, version, author)
 ├── bin/
-│   └── lwi                 # Python 3 CLI; on $PATH when plugin active
+│   └── lwi                 # Python 3 stdlib CLI (SQLite + EMA)
 ├── skills/
 │   └── start/
-│       └── SKILL.md        # Socratic interview protocol (LLM side)
+│       └── SKILL.md        # Socratic interview protocol
+├── justfile                # Local install, update, status, validate recipes
 └── README.md
 ```
 
-## License
+## Development and license
 
-MIT
+Common `justfile` recipes (run `just --choose` for the interactive picker):
+
+- `just install`: registers this checkout as a user-scope marketplace (`learn-with-interview-local`) and installs the plugin.
+- `just update`: refreshes the local marketplace after edits to `SKILL.md` or `bin/lwi`.
+- `just status`: lists registered marketplaces and installed plugins.
+- `just validate`: runs `claude plugin validate` on this repository.
+- `just uninstall`: removes the plugin and local marketplace entry.
+
+License: `.claude-plugin/plugin.json` declares `"license": "MIT"`, though no standalone `LICENSE` file is present in the repository root.
